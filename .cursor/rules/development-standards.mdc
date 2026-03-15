@@ -59,7 +59,7 @@ from src.views.secrets import secrets
 Use constants from `config/constants.py`:
 
 ```python
-from config.constants import REPORTS_DIR, DATA_CACHE_DIR
+from config.constants import REPORTS_DIR
 ```
 
 ## LLM / LangGraph Integration

@@ -94,18 +94,18 @@ stock_research/
 │   │   ├── state.py               # StockState (TypedDict)
 │   │   ├── gates.py               # gate_1, gate_2
 │   │   ├── pipeline.py            # Сборка LangGraph-графа
-│   │   └── nodes/
-│   │       ├── express_analyst.py
-│   │       ├── deep_analyst.py
-│   │       ├── sentiment_analyst.py
-│   │       └── final_reporter.py
-│   ├── tools/
-│   │   ├── sws_scraper.py         # Simply Wall St (Playwright)
-│   │   ├── yfinance_client.py     # Yahoo Finance
-│   │   ├── stocktwits_client.py   # StockTwits API
-│   │   ├── search_client.py       # Serper / Seeking Alpha
-│   │   └── ibkr_client.py        # Interactive Brokers
-│   ├── prompts/
+│   │   └── nodes/                 # Узлы графа
+│   │       ├── express_analyst.py      # Экспресс-аналитик
+│   │       ├── deep_analyst.py         # Глубокий аналитик
+│   │       ├── sentiment_analyst.py    # Анализ настроений
+│   │       └── final_reporter.py       # Итоговый отчёт
+│   ├── tools/                    # Утилиты
+│   │   ├── sws_scraper.py              # Парсинг Simply Wall St (Playwright)
+│   │   ├── yfinance_client.py          # Yahoo Finance
+│   │   ├── stocktwits_client.py        # StockTwits API
+│   │   ├── search_client.py            # Serper / Seeking Alpha
+│   │   └── ibkr_client.py              # Interactive Brokers (опционально)
+│   ├── prompts/                   # Промпты
 │   │   ├── express_analyst_prompt.py
 │   │   ├── deep_analyst_prompt.py
 │   │   ├── sentiment_analyst_prompt.py
