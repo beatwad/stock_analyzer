@@ -1,4 +1,5 @@
 from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
 from src.graph.gates import gate_1, gate_2
 from src.graph.nodes.deep_analyst import deep_analyst_node
@@ -8,7 +9,7 @@ from src.graph.nodes.sentiment_analyst import sentiment_analyst_node
 from src.graph.state import StockState
 
 
-def build_pipeline() -> StateGraph:
+def build_pipeline() -> CompiledStateGraph:
     """
     Собирает граф анализа акции:
 
