@@ -21,7 +21,7 @@ async def deep_analyst_node(state: StockState) -> dict:
     ticker = state["ticker"]
     logger.info(f"Глубокий анализ: {ticker}")
 
-    articles = search_seeking_alpha(ticker)
+    articles = await search_seeking_alpha(ticker)
     articles_text = "\n\n".join(
         f"**{a['title']}**\n{a['snippet']}\n{a['link']}" for a in articles
     ) or "Статьи не найдены"

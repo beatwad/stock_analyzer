@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import inspect
 import os
 import random
 import re
@@ -23,10 +24,12 @@ def ensure_playwright_profile() -> str:
     return session_dir
 
 
-def get_playwright_browser_options() -> Dict[str, Any]:
+def get_playwright_browser_options(storage_state_path=None) -> Dict[str, Any]:
     """Get Playwright browser launch options with LinkedIn-optimized settings"""
     logger.info("Configuring Playwright browser options")
     ensure_playwright_profile()
+
+    state_path = storage_state_path if storage_state_path is not None else BROWSER_STORAGE_STATE
 
     launch_options = {
         "headless": HEADLESS_MODE,
@@ -55,22 +58,25 @@ def get_playwright_browser_options() -> Dict[str, Any]:
     context_options = {
         "viewport": {"width": 1920, "height": 1080},
         "screen": {"width": 1920, "height": 1080},
-        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+            (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "locale": "en-US",
         "permissions": ["notifications"],
-        "storage_state": BROWSER_STORAGE_STATE if os.path.exists(BROWSER_STORAGE_STATE) else None,
+        "storage_state": state_path if os.path.exists(state_path) else None,
     }
 
     return {"launch_options": launch_options, "context_options": context_options}
 
 
-async def create_playwright_browser() -> tuple[Browser, BrowserContext, Page]:
+async def create_playwright_browser(
+    storage_state_path=None,
+) -> tuple[Browser, BrowserContext, Page]:
     """Create Playwright browser, context and page asynchronously (PRIMARY METHOD)"""
     logger.info("Creating Playwright browser (async)")
 
     try:
         playwright = await async_playwright().start()
-        options = get_playwright_browser_options()
+        options = get_playwright_browser_options(storage_state_path=storage_state_path)
 
         browser = await playwright.chromium.launch(**options["launch_options"])
         context = await browser.new_context(**options["context_options"])
@@ -85,18 +91,19 @@ async def create_playwright_browser() -> tuple[Browser, BrowserContext, Page]:
         raise
 
 
-async def save_browser_session(context: BrowserContext) -> None:
+async def save_browser_session(context: BrowserContext, path=None) -> None:
     """Save Playwright session state (async)"""
     try:
         ensure_playwright_profile()
         storage_state = await context.storage_state()
+        save_path = path if path is not None else BROWSER_STORAGE_STATE
 
-        with open(BROWSER_STORAGE_STATE, "w") as f:
+        with open(save_path, "w") as f:
             import json
 
             json.dump(storage_state, f)
 
-        logger.info(f"Playwright session saved to {BROWSER_STORAGE_STATE}")
+        logger.info(f"Playwright session saved to {save_path}")
     except Exception as e:
         logger.error(f"Failed to save Playwright session: {e}")
 
@@ -242,7 +249,8 @@ async def get_clean_text(element):
     try:
         if hasattr(element, "text_content"):
             if callable(element.text_content):
-                raw = await element.text_content() or ""
+                result = element.text_content()
+                raw = str((await result if inspect.isawaitable(result) else result) or "")
             else:
                 raw = element.text_content or ""
             text = raw.strip()
@@ -313,13 +321,15 @@ async def find_elements_safely(
         final_selector = (
             selector if by == "css selector" else f"xpath={selector}" if by == "xpath" else selector
         )
-        elements = await page.locator(final_selector).all()
+        locator = page.locator(final_selector)
 
         if timeout is not None:
             try:
-                await elements.wait_for(state="attached", timeout=timeout)
+                await locator.first.wait_for(state="attached", timeout=timeout)
             except Exception:
                 return []
+
+        elements = await locator.all()
 
         if len(elements) > 0:
             return elements
@@ -369,6 +379,7 @@ async def get_element_attribute_safely(
                 return await child_locator.get_attribute(attribute) or ""
         elif hasattr(element, "locator"):
             # Element wrapper - get locator and find child
+            locator: Any
             if callable(element.locator):
                 locator = element.locator()
             else:
@@ -459,7 +470,8 @@ async def scroll_slowly(
         step_size = int(distance / total_steps) if total_steps > 0 else distance
 
         logger.debug(
-            f"Scrolling {direction}: distance={distance}, steps={total_steps}, step_size={step_size:.2f}"
+            f"Scrolling {direction}: distance={distance}, \
+            steps={total_steps}, step_size={step_size:.2f}"
         )
 
         # Get current scroll position

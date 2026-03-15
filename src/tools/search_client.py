@@ -1,82 +1,149 @@
-import httpx
+import asyncio
+
+from playwright.async_api import BrowserContext, Page
 
 from config.app_config import config
+from config.constants import SA_BROWSER_STORAGE_STATE
 from config.logger_config import logger
-from src.views.secrets import secrets
+from src.utils.browser_utils import create_playwright_browser, save_browser_session
 
-SERPER_API_URL = "https://google.serper.dev/search"
+SA_BASE_URL = "https://seekingalpha.com"
+SA_ANALYSIS_URL = "https://seekingalpha.com/symbol/{ticker}/analysis"
 
 
-def search_seeking_alpha(ticker: str, max_results: int = 5) -> list[dict]:
-    """
-    Ищет статьи Seeking Alpha по тикеру через Serper (Google Search API).
+async def _is_authenticated(page: Page) -> bool:
+    """Check if user is logged into Seeking Alpha."""
+    current_url = page.url
+    if "/login" in current_url or "/register" in current_url:
+        return False
+    try:
+        await page.wait_for_selector(
+            "[data-test-id='sign-in-form'], [data-test-id='registration-form']",
+            timeout=3000,
+        )
+        return False
+    except Exception:
+        pass
+    return True
 
-    Args:
-        ticker: Тикер акции (например, "AAPL")
-        max_results: Максимальное количество результатов
 
-    Returns:
-        Список статей с полями: title, link, snippet
-    """
-    logger.info(f"Поиск статей Seeking Alpha для {ticker}")
-    query = f"site:seekingalpha.com {ticker} stock analysis"
+async def _wait_for_auth(page: Page, context: BrowserContext) -> None:
+    """Poll until the user manually logs into Seeking Alpha, then save the session."""
+    logger.warning("SA session not found or expired. Manual login required.")
+    logger.warning(f"Please log into {SA_BASE_URL} in the opened browser.")
+
+    while True:
+        await asyncio.sleep(config.sws_auth_poll_interval)
+        logger.info("Checking SA auth status...")
+
+        current_url = page.url
+        if (
+            SA_BASE_URL in current_url
+            and "/login" not in current_url
+            and "/register" not in current_url
+        ):
+            try:
+                login_form_count = await page.locator("[data-test-id='sign-in-form']").count()
+                if login_form_count == 0:
+                    logger.info("SA auth successful. Saving session.")
+                    await save_browser_session(context, path=SA_BROWSER_STORAGE_STATE)
+                    return
+            except Exception:
+                pass
+
+        logger.warning("SA auth not yet completed. Waiting 30 more seconds...")
+
+
+async def _navigate_to_analysis(page: Page, context: BrowserContext, ticker: str) -> bool:
+    """Navigate to the Seeking Alpha analysis listing page for a ticker."""
+    url = SA_ANALYSIS_URL.format(ticker=ticker)
+    logger.info(f"Navigating to SA analysis page: {url}")
+
+    await page.goto(url, wait_until="domcontentloaded", timeout=config.sws_page_timeout * 1000)
+
+    if not await _is_authenticated(page):
+        await _wait_for_auth(page, context)
+        await page.goto(url, wait_until="domcontentloaded", timeout=config.sws_page_timeout * 1000)
 
     try:
-        response = httpx.post(
-            SERPER_API_URL,
-            headers={"X-API-KEY": secrets.serper_api_key, "Content-Type": "application/json"},
-            json={"q": query, "num": max_results},
-            timeout=config.search_timeout,
+        await page.wait_for_selector(
+            "article, [data-test-id='post-list-item']", timeout=15000
         )
-        response.raise_for_status()
-        results = response.json().get("organic", [])
-        logger.debug(f"Найдено {len(results)} статей Seeking Alpha для {ticker}")
-        return [
-            {"title": r.get("title", ""), "link": r.get("link", ""), "snippet": r.get("snippet", "")}
-            for r in results
-        ]
-    except httpx.HTTPStatusError as e:
-        logger.warning(f"Serper API вернул ошибку для {ticker}: {e.response.status_code}")
-        return []
-    except httpx.RequestError as e:
-        logger.warning(f"Ошибка сети при запросе Serper для {ticker}: {e}")
-        return []
+        return True
     except Exception as e:
-        logger.error(f"Неожиданная ошибка поиска для {ticker}: {e}", exc_info=True)
-        return []
+        logger.warning(f"No articles found on SA page for {ticker}: {e}")
+        return False
 
 
-def search_general(query: str, max_results: int = 5) -> list[dict]:
+async def _extract_articles(page: Page, max_results: int) -> list[dict]:
+    """Extract article title, link, and snippet from the SA analysis page."""
+    try:
+        raw: list[dict] = await page.evaluate(
+            """
+            () => {
+                const results = [];
+                let items = document.querySelectorAll('[data-test-id="post-list-item"]');
+                if (items.length === 0) {
+                    items = document.querySelectorAll('article');
+                }
+                for (const item of items) {
+                    const anchor = item.querySelector(
+                        'h3 a, [data-test-id="post-list-item-title"] a, a[href*="/article/"]'
+                    );
+                    if (!anchor) continue;
+                    const title = anchor.textContent.trim();
+                    const href = anchor.getAttribute('href') || '';
+                    const link = href.startsWith('http')
+                        ? href
+                        : 'https://seekingalpha.com' + href;
+                    const snippetEl = item.querySelector(
+                        'p, [data-test-id="post-list-item-description"]'
+                    );
+                    const snippet = snippetEl ? snippetEl.textContent.trim() : '';
+                    if (title) results.push({ title, link, snippet });
+                }
+                return results;
+            }
+            """
+        )
+        articles = raw or []
+    except Exception as e:
+        logger.warning(f"JS extraction failed for SA articles: {e}")
+        articles = []
+
+    logger.debug(f"Extracted {len(articles)} SA articles")
+    return articles[:max_results]
+
+
+async def search_seeking_alpha(ticker: str, max_results: int = 5) -> list[dict]:
     """
-    Выполняет произвольный поиск через Serper.
+    Scrapes Seeking Alpha analysis articles for a ticker using Playwright.
 
     Args:
-        query: Поисковый запрос
-        max_results: Максимальное количество результатов
+        ticker: Stock ticker (e.g. "AAPL")
+        max_results: Max number of articles to return
 
     Returns:
-        Список результатов с полями: title, link, snippet
+        List of dicts with keys: title, link, snippet
     """
-    logger.info(f"Поиск: {query}")
+    logger.info(f"Scraping Seeking Alpha for {ticker}")
+    browser, context, page = await create_playwright_browser(
+        storage_state_path=SA_BROWSER_STORAGE_STATE
+    )
+
     try:
-        response = httpx.post(
-            SERPER_API_URL,
-            headers={"X-API-KEY": secrets.serper_api_key, "Content-Type": "application/json"},
-            json={"q": query, "num": max_results},
-            timeout=config.search_timeout,
-        )
-        response.raise_for_status()
-        results = response.json().get("organic", [])
-        return [
-            {"title": r.get("title", ""), "link": r.get("link", ""), "snippet": r.get("snippet", "")}
-            for r in results
-        ]
-    except httpx.HTTPStatusError as e:
-        logger.warning(f"Serper API вернул ошибку: {e.response.status_code}")
-        return []
-    except httpx.RequestError as e:
-        logger.warning(f"Ошибка сети при запросе Serper: {e}")
-        return []
+        success = await _navigate_to_analysis(page, context, ticker)
+        if not success:
+            return []
+
+        articles = await _extract_articles(page, max_results)
+        await save_browser_session(context, path=SA_BROWSER_STORAGE_STATE)
+
+        logger.info(f"SA scraping done for {ticker}: {len(articles)} articles found")
+        return articles
+
     except Exception as e:
-        logger.error(f"Неожиданная ошибка поиска: {e}", exc_info=True)
+        logger.error(f"Error scraping SA for {ticker}: {e}", exc_info=True)
         return []
+    finally:
+        await browser.close()
