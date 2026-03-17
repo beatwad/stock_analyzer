@@ -5,7 +5,7 @@ import litellm
 from config.logger_config import logger
 from src.views.secrets import secrets
 
-litellm.api_key = secrets.gemini_api_key
+litellm.openrouter_key = secrets.open_router_api_key
 
 
 async def call_llm_json(model: str, prompt: str, ticker: str = "") -> dict:
@@ -13,7 +13,7 @@ async def call_llm_json(model: str, prompt: str, ticker: str = "") -> dict:
     Вызывает LLM и парсит JSON-ответ.
 
     Args:
-        model: Идентификатор модели в формате litellm (например, "gemini/gemini-2.0-flash-lite")
+        model: Идентификатор модели в формате litellm (например, "openrouter/google/gemini-2.0-flash-lite-001")
         prompt: Готовый промпт
         ticker: Тикер для логирования
 
