@@ -1,6 +1,8 @@
 import json
+from typing import cast
 
 import litellm
+from litellm import ModelResponse
 
 from config.logger_config import logger
 from src.views.secrets import secrets
@@ -13,7 +15,7 @@ async def call_llm_json(model: str, prompt: str, ticker: str = "") -> dict:
     Вызывает LLM и парсит JSON-ответ.
 
     Args:
-        model: Идентификатор модели в формате litellm (например, "openrouter/google/gemini-2.0-flash-lite-001")
+        model: Идентификатор модели в формате litellm
         prompt: Готовый промпт
         ticker: Тикер для логирования
 
@@ -26,11 +28,11 @@ async def call_llm_json(model: str, prompt: str, ticker: str = "") -> dict:
     context = f" [{ticker}]" if ticker else ""
     logger.info(f"Вызов LLM{context}: {model}")
 
-    response = await litellm.acompletion(
+    response = cast(ModelResponse, await litellm.acompletion(
         model=model,
         messages=[{"role": "user", "content": prompt}],
         temperature=0.2,
-    )
+    ))
 
     raw = response.choices[0].message.content or ""
     logger.debug(f"LLM{context} ответ ({len(raw)} символов)")
@@ -64,11 +66,11 @@ async def call_llm_text(model: str, prompt: str, ticker: str = "") -> str:
     context = f" [{ticker}]" if ticker else ""
     logger.info(f"Вызов LLM{context}: {model}")
 
-    response = await litellm.acompletion(
+    response = cast(ModelResponse, await litellm.acompletion(
         model=model,
         messages=[{"role": "user", "content": prompt}],
         temperature=0.3,
-    )
+    ))
 
     raw = response.choices[0].message.content or ""
     logger.debug(f"LLM{context} ответ ({len(raw)} символов)")

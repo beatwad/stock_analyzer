@@ -9,10 +9,18 @@ class AppConfig(BaseSettings):
     headless_mode: bool = Field(default=True, alias="HEADLESS_MODE")
 
     # LLM-модели
-    express_analyst_model: str = Field(default="openrouter/google/gemini-2.0-flash-lite-001", alias="EXPRESS_ANALYST_MODEL")
-    deep_analyst_model: str = Field(default="openrouter/google/gemini-2.5-pro-exp-03-25", alias="DEEP_ANALYST_MODEL")
-    sentiment_model: str = Field(default="openrouter/google/gemini-2.0-flash-lite-001", alias="SENTIMENT_MODEL")
-    final_reporter_model: str = Field(default="openrouter/google/gemini-2.5-flash-preview-04-17", alias="FINAL_REPORTER_MODEL")
+    express_analyst_model: str = Field(
+        default="openrouter/google/gemini-2.5-flash-lite", alias="EXPRESS_ANALYST_MODEL"
+    )
+    deep_analyst_model: str = Field(
+        default="openrouter/google/gemini-3-flash-preview", alias="DEEP_ANALYST_MODEL"
+    )
+    sentiment_model: str = Field(
+        default="openrouter/google/gemini-2.5-flash-lite", alias="SENTIMENT_MODEL"
+    )
+    final_reporter_model: str = Field(
+        default="openrouter/google/gemini-3-flash-preview", alias="FINAL_REPORTER_MODEL"
+    )
 
     # Пороги шлюзов
     gate_1_min_score: int = Field(default=50, alias="GATE_1_MIN_SCORE")
