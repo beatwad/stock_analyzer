@@ -66,8 +66,10 @@ async def _navigate_to_analysis(page: Page, context: BrowserContext, ticker: str
         await page.goto(url, wait_until="domcontentloaded", timeout=config.sws_page_timeout * 1000)
 
     try:
+        # Долгий таймаут: SA может показать антибот-проверку (до ~30 с),
+        # после которой страница со статьями догружается сама
         await page.wait_for_selector(
-            "article, [data-test-id='post-list-item']", timeout=15000
+            "article, [data-test-id='post-list-item']", timeout=60000
         )
         return True
     except Exception as e:

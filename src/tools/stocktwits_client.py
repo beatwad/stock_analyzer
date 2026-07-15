@@ -5,6 +5,12 @@ from config.logger_config import logger
 
 STOCKTWITS_API_URL = "https://api.stocktwits.com/api/2/streams/symbol/{ticker}.json"
 
+# Без браузерного User-Agent API отвечает 403
+STOCKTWITS_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+}
+
 
 def get_stocktwits_messages(ticker: str) -> list[dict]:
     """
@@ -19,7 +25,7 @@ def get_stocktwits_messages(ticker: str) -> list[dict]:
     logger.info(f"Запрос StockTwits сообщений для {ticker}")
     url = STOCKTWITS_API_URL.format(ticker=ticker)
     try:
-        response = httpx.get(url, timeout=config.stocktwits_timeout)
+        response = httpx.get(url, headers=STOCKTWITS_HEADERS, timeout=config.stocktwits_timeout)
         response.raise_for_status()
         messages = response.json().get("messages", [])
         logger.debug(f"Получено {len(messages)} сообщений StockTwits для {ticker}")

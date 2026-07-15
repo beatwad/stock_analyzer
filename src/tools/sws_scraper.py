@@ -1,22 +1,28 @@
 import asyncio
+import json
+import re
+import urllib.parse
 
+import httpx
 from playwright.async_api import BrowserContext, Page
 
-from config.app_config import config
+from config.app_config import HEADLESS_MODE, config
 from config.logger_config import logger
 from src.utils.browser_utils import create_playwright_browser, save_browser_session
 
-SWS_SEARCH_URL = "https://simplywall.st/search?q={ticker}"
 SWS_BASE_URL = "https://simplywall.st"
 
-# Snowflake-категории и их CSS-селекторы
-SNOWFLAKE_SELECTORS = {
-    "value": "[data-cy-id='snowflake-value']",
-    "future": "[data-cy-id='snowflake-future']",
-    "past": "[data-cy-id='snowflake-past']",
-    "health": "[data-cy-id='snowflake-health']",
-    "dividend": "[data-cy-id='snowflake-dividend']",
+# Поиск страницы акции через DuckDuckGo: встроенный поиск SWS нестабилен,
+# а Google в headless-режиме отдаёт капчу
+DDG_SEARCH_URL = "https://html.duckduckgo.com/html/"
+DDG_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 }
+
+# Оценки Snowflake лежат в JSON внутри HTML страницы: "score":{"value":1,"income":0,...}
+SNOWFLAKE_SCORE_RE = re.compile(r'"score"\s*:\s*(\{[^{}]*\})')
+SNOWFLAKE_KEYS = {"value", "future", "past", "health", "income"}
 
 
 async def _wait_for_auth(page: Page, context: BrowserContext) -> None:
@@ -65,68 +71,103 @@ async def _is_authenticated(page: Page) -> bool:
         return False
 
 
+async def _find_stock_url(ticker: str) -> str:
+    """
+    Ищет URL страницы акции на SWS через DuckDuckGo (запрос "simplywall.st <ticker>").
+
+    Returns:
+        URL вида https://simplywall.st/stocks/... или пустая строка
+    """
+    logger.info(f"Поиск URL страницы SWS для {ticker} через DuckDuckGo")
+    try:
+        async with httpx.AsyncClient(follow_redirects=True) as client:
+            response = await client.get(
+                DDG_SEARCH_URL,
+                params={"q": f"simplywall.st {ticker}"},
+                headers=DDG_HEADERS,
+                timeout=config.search_timeout,
+            )
+            response.raise_for_status()
+    except httpx.HTTPError as e:
+        logger.warning(f"Ошибка поиска DuckDuckGo для {ticker}: {e}")
+        return ""
+
+    # Ссылки в выдаче DDG завёрнуты в редирект: //duckduckgo.com/l/?uddg=<url>
+    for raw in re.findall(r'uddg=([^&"]+)', response.text):
+        url = urllib.parse.unquote(raw)
+        if "simplywall.st/stocks/" in url:
+            logger.info(f"Найдена страница SWS для {ticker}: {url}")
+            return url
+
+    logger.warning(f"Страница SWS для {ticker} не найдена в выдаче DuckDuckGo")
+    return ""
+
+
 async def _navigate_to_stock(page: Page, context: BrowserContext, ticker: str) -> bool:
     """
-    Переходит на страницу акции в SWS через поиск.
+    Переходит на страницу акции в SWS по URL, найденному через DuckDuckGo.
 
     Returns:
         True если удалось найти и перейти на страницу акции
     """
-    search_url = SWS_SEARCH_URL.format(ticker=ticker)
-    logger.info(f"Переход на страницу поиска SWS: {search_url}")
+    stock_url = await _find_stock_url(ticker)
+    if not stock_url:
+        return False
 
     await page.goto(
-        search_url, wait_until="domcontentloaded", timeout=config.sws_page_timeout * 1000
+        stock_url, wait_until="domcontentloaded", timeout=config.sws_page_timeout * 1000
     )
 
     if not await _is_authenticated(page):
-        await _wait_for_auth(page, context)
-        await page.goto(
-            search_url, wait_until="domcontentloaded", timeout=config.sws_page_timeout * 1000
-        )
+        if HEADLESS_MODE:
+            # Базовые данные (Snowflake, описание) доступны без авторизации,
+            # а в headless-браузере войти вручную невозможно
+            logger.info("Работаем с SWS без авторизации (headless-режим)")
+        else:
+            await _wait_for_auth(page, context)
+            await page.goto(
+                stock_url, wait_until="domcontentloaded", timeout=config.sws_page_timeout * 1000
+            )
 
-    try:
-        first_result = page.locator("[data-cy-id='search-result-item']").first
-        await first_result.wait_for(state="visible", timeout=10000)
-        await first_result.click()
-        await page.wait_for_load_state("domcontentloaded", timeout=config.sws_page_timeout * 1000)
-        logger.info(f"Перешли на страницу акции SWS: {page.url}")
-        return True
-    except Exception as e:
-        logger.warning(f"Не удалось найти акцию {ticker} в поиске SWS: {e}")
-        return False
+    logger.info(f"Перешли на страницу акции SWS: {page.url}")
+    return True
 
 
 async def _extract_snowflake_scores(page: Page) -> dict[str, int]:
     """
-    Извлекает оценки Snowflake (0–20 по каждой категории).
+    Извлекает оценки Snowflake (0–6 по каждой категории) из JSON в исходнике страницы.
 
     Returns:
-        dict с ключами: value, future, past, health, dividend и total (0–100)
+        dict с ключами: value, future, past, health, dividend и total (0–30)
     """
-    scores = {}
-
     try:
         await page.wait_for_selector("[data-cy-id*='snowflake']", timeout=15000)
     except Exception:
         logger.warning("Snowflake-элементы не найдены на странице SWS")
         return {}
 
-    for key, selector in SNOWFLAKE_SELECTORS.items():
-        try:
-            locator = page.locator(selector).first
-            if await locator.count() > 0:
-                text = await locator.text_content() or "0"
-                scores[key] = int("".join(filter(str.isdigit, text)) or "0")
-            else:
-                scores[key] = 0
-        except Exception as e:
-            logger.debug(f"Не удалось извлечь snowflake[{key}]: {e}")
-            scores[key] = 0
+    html = await page.content()
 
-    scores["total"] = sum(v for k, v in scores.items() if k != "total")
-    logger.debug(f"Snowflake scores: {scores}")
-    return scores
+    for match in SNOWFLAKE_SCORE_RE.finditer(html):
+        try:
+            data = json.loads(match.group(1))
+        except json.JSONDecodeError:
+            continue
+        if not SNOWFLAKE_KEYS <= data.keys():
+            continue
+        scores = {
+            "value": int(data["value"]),
+            "future": int(data["future"]),
+            "past": int(data["past"]),
+            "health": int(data["health"]),
+            "dividend": int(data["income"]),
+        }
+        scores["total"] = sum(scores.values())
+        logger.debug(f"Snowflake scores: {scores}")
+        return scores
+
+    logger.warning("Snowflake-оценки не найдены в JSON страницы SWS")
+    return {}
 
 
 async def _extract_summary_text(page: Page) -> str:
@@ -134,10 +175,10 @@ async def _extract_summary_text(page: Page) -> str:
     summary_parts = []
 
     summary_selectors = [
-        "[data-cy-id='company-description']",
+        "[data-cy-id='company-summary-desc']",
+        "[data-cy-id='overview-summary-snowflake']",
         "[data-cy-id='analyst-notes']",
         "[data-cy-id='narrative-summary']",
-        ".narrative-section",
     ]
 
     for selector in summary_selectors:

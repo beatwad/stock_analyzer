@@ -9,8 +9,9 @@ logger.remove()
 
 minimum_log_level = "DEBUG"
 
-# Terminal output without tracebacks
-logger.add(sys.stdout, level=minimum_log_level, backtrace=False, diagnose=False)
+# Terminal output without tracebacks.
+# Must be stderr: stdout is reserved for the MCP stdio protocol.
+logger.add(sys.stderr, level=minimum_log_level, backtrace=False, diagnose=False)
 
 
 # Configuration of logging to a file

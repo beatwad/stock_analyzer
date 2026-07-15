@@ -1,72 +1,50 @@
 # Stock Research Agent — CLAUDE.md
 
-## Running the Application
+## Что это
+
+MCP-сервер с инструментами получения данных об акциях + skill `/analyze-stock <TICKER>`, по которому Claude сам проводит многоэтапный анализ акции в чате и сохраняет Markdown-отчёт в `reports/`.
+
+```
+[Экспресс-анализ] → гейт 1 → [Глубокий анализ] → гейт 2 → [Сентимент] → [Отчёт]
+                      ↓                            ↓
+                    отказ                        отказ
+```
+
+Методология анализа: `.claude/skills/analyze-stock/SKILL.md` (воронка, оценки, гейты, формат отчёта). Критерии отбора акций: `.claude/rules/`.
+
+## Запуск
 
 ```bash
-uv run python main.py AAPL
+uv run python mcp_server.py    # ручной запуск MCP-сервера (отладка)
 uv run python <filename>.py
 ```
 
-## Architecture
+В Claude Code сервер `stock-research` подключается автоматически через `.mcp.json`.
 
-Multi-stage LangGraph pipeline that filters stocks by ticker and writes a Markdown report to `reports/`.
+## MCP-инструменты (mcp_server.py)
 
-```
-[express_analyst] → gate_1 → [deep_analyst] → gate_2 → [sentiment_analyst] → [final_reporter]
-                       ↓                          ↓
-                    END (reject)              END (reject)
-```
-
-| Node | Tools | Output |
+| Инструмент | Обёртка над | Источник |
 |---|---|---|
-| `express_analyst` | `scrape_sws()`, `get_yfinance_stats()` | `sws_score` (0–100), `sws_summary` |
-| `gate_1` | — | `sws_score >= 50` → continue, else END |
-| `deep_analyst` | `search_seeking_alpha()`, `ibkr_fundamental_data()` | `deep_score`, `deep_analysis`, `risk_flag` |
-| `gate_2` | — | `risk_flag != FAIL` and `deep_score >= 40` → continue, else END |
-| `sentiment_analyst` | `get_stocktwits_messages()`, `get_yfinance_news()` | `sentiment`, `sentiment_score`, `catalysts` |
-| `final_reporter` | — | `final_report` (Markdown file in `reports/`) |
+| `get_stock_stats` | `get_yfinance_stats()` | Yahoo Finance |
+| `get_stock_news` | `get_yfinance_news()` | Yahoo Finance |
+| `scrape_simply_wall_st` | `scrape_sws()` | Simply Wall St (Playwright) |
+| `search_seeking_alpha` | `search_seeking_alpha()` | Seeking Alpha (Playwright) |
+| `get_stocktwits_messages` | `get_stocktwits_messages()` | StockTwits JSON API |
+| `get_ibkr_fundamentals` | `ibkr_fundamental_data()` | IBKR TWS/Gateway, порт 7497 (опционально) |
+
+`mcp_server.py` — тонкие обёртки: сериализация (DataFrame → строка, обрезка сообщений StockTwits) и docstring-описания. Логика — в `src/tools/`.
+
+**Важно:** stdout зарезервирован под stdio-протокол MCP — логи только в stderr/файлы (см. `config/logger_config.py`). Ничего не печатать в stdout в коде, импортируемом сервером.
 
 ## Key Files
 
+- `mcp_server.py` — MCP-сервер (FastMCP, stdio)
+- `.mcp.json` — регистрация сервера в Claude Code
+- `.claude/skills/analyze-stock/SKILL.md` — воронка анализа
 - `config/app_config.py` — exports `config` (AppConfig) and `HEADLESS_MODE`
 - `config/constants.py` — all path constants (`REPORTS_DIR`, `LOG_DIR`, `BROWSER_STORAGE_STATE`)
 - `config/logger_config.py` — loguru logger; import as `from config.logger_config import logger`
-- `src/graph/state.py` — `StockState` TypedDict
-- `src/graph/pipeline.py` — `build_pipeline()` → compiled LangGraph
-- `src/utils/llm_utils.py` — `call_llm_json()` / `call_llm_text()` via litellm + OpenRouter
-- `src/views/config.py` — Pydantic `AppConfig` (models, timeouts, gate thresholds)
-- `src/views/secrets.py` — Pydantic `Secrets` (API keys from `.env`)
-
-## LLM Calls
-
-LLM access goes through litellm via **OpenRouter** (not direct Gemini API). Always use the helpers:
-
-```python
-from src.utils.llm_utils import call_llm_json, call_llm_text
-
-result = await call_llm_json(model=config.express_analyst_model, prompt=prompt, ticker=ticker)
-text   = await call_llm_text(model=config.deep_analyst_model, prompt=prompt, ticker=ticker)
-```
-
-Model identifiers use the `openrouter/google/...` prefix (e.g. `openrouter/google/gemini-2.5-flash-lite`).
-
-## LangGraph Node Pattern
-
-```python
-from src.graph.state import StockState
-from config.logger_config import logger
-
-async def my_node(state: StockState) -> dict:
-    ticker = state["ticker"]
-    logger.info(f"My node: {ticker}")
-    # ...
-    return {"some_key": value}
-```
-
-## Prompts
-
-All prompts live in `src/prompts/` as plain string constants with `{placeholder}` variables.
-Format with `.format(...)` in the node before calling the LLM.
+- `src/views/config.py` — Pydantic `AppConfig` (headless mode, timeouts)
 
 ## Data Sources
 
@@ -74,11 +52,11 @@ Format with `.format(...)` in the node before calling the LLM.
 |---|---|---|
 | Simply Wall St | `src/tools/sws_scraper.py` | Playwright + session in `browser_session/state.json` |
 | Yahoo Finance | `src/tools/yfinance_client.py` | `get_yfinance_stats()`, `get_yfinance_news()` |
-| Seeking Alpha | `src/tools/search_client.py` | Via Serper API |
+| Seeking Alpha | `src/tools/search_client.py` | Playwright + session in `browser_session/sa_state.json` |
 | StockTwits | `src/tools/stocktwits_client.py` | Public JSON API |
 | IBKR | `src/tools/ibkr_client.py` | Optional; TWS/Gateway on port 7497 |
 
-## Playwright (Simply Wall St)
+## Playwright (Simply Wall St / Seeking Alpha)
 
 ```python
 from src.utils.browser_utils import create_playwright_browser, save_browser_session
@@ -89,15 +67,14 @@ await save_browser_session(context)
 await browser.close()
 ```
 
-On first run with no saved session, the browser opens (non-headless) and waits for manual login, polling every 30 s.
+On first run with no saved session, the browser opens (non-headless) and waits for manual login, polling every 30 s. Поэтому первый вызов `scrape_simply_wall_st` / `search_seeking_alpha` может занять минуты.
 
-## Configuration & Secrets
+## Configuration
 
-Secrets go in `.env` (copy from `.env_example`). Never commit them. Access via:
+Настройки в `.env` (copy from `.env_example`). Access via:
 
 ```python
-from src.views.secrets import secrets   # secrets.open_router_api_key, etc.
-from config.app_config import config    # config.express_analyst_model, etc.
+from config.app_config import config    # config.sws_page_timeout, etc.
 ```
 
 ## Error Handling Rules
