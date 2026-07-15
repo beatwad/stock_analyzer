@@ -127,6 +127,9 @@ venv.bak/
 .conda/
 *cookies.json
 
+# Reports
+reports/*.md
+
 # GitHub
 .github/
 
