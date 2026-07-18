@@ -12,7 +12,7 @@ description: Multi-stage investment analysis of a stock ticker (express → deep
 - `.claude/rules/how_to_select_growing_stocks.md` — чек-лист растущих акций
 - `.claude/rules/how_to_select_profitable_stocks.md` — чек-лист доходных акций
 
-Инструменты MCP-сервера `stock-research`. Если инструмент вернул пустые данные (нет сессии SWS/SA, не запущен TWS для IBKR) — предупреди пользователя, продолжай на оставшихся данных и снижай уверенность оценки.
+Инструменты MCP-сервера `stock-research`. Если инструмент вернул пустые данные (нет сессии SWS/SA) — предупреди пользователя, продолжай на оставшихся данных и снижай уверенность оценки.
 
 ## Этап 1 — Экспресс-анализ
 
@@ -27,7 +27,7 @@ description: Multi-stage investment analysis of a stock ticker (express → deep
 
 ## Этап 2 — Глубокий анализ
 
-Вызови `search_seeking_alpha` и `get_ibkr_fundamentals`.
+Вызови `search_seeking_alpha` и `get_macrotrends_history` (10 лет годовой отчётности — считай по ней 5-летние тренды выручки/EPS/маржи и динамику долга).
 
 **Определи профиль акции** и скажи, какой выбрал и почему:
 - Крупная капитализация, стабильная выручка, платит дивиденды → **доходная** (чек-лист из `how_to_select_profitable_stocks.md`)

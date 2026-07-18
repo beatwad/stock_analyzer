@@ -13,3 +13,4 @@ class AppConfig(BaseSettings):
     sws_auth_poll_interval: int = Field(default=30, alias="SWS_AUTH_POLL_INTERVAL")
     stocktwits_timeout: int = Field(default=10, alias="STOCKTWITS_TIMEOUT")
     search_timeout: int = Field(default=15, alias="SEARCH_TIMEOUT")
+    macrotrends_page_timeout: int = Field(default=30, alias="MACROTRENDS_PAGE_TIMEOUT")

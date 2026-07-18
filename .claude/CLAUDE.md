@@ -30,7 +30,8 @@ uv run python <filename>.py
 | `scrape_simply_wall_st` | `scrape_sws()` | Simply Wall St (Playwright) |
 | `search_seeking_alpha` | `search_seeking_alpha()` | Seeking Alpha (Playwright) |
 | `get_stocktwits_messages` | `get_stocktwits_messages()` | StockTwits JSON API |
-| `get_ibkr_fundamentals` | `ibkr_fundamental_data()` | IBKR TWS/Gateway, порт 7497 (опционально) |
+| `get_macrotrends_history` | `get_macrotrends_history()` | Macrotrends (Playwright), 10 лет годовой отчётности |
+| `get_ibkr_fundamentals` | `ibkr_fundamental_data()` | IBKR TWS/Gateway, порт 7497 — **временно отключён** (закомментирован в mcp_server.py, нет подписки на фундаментал) |
 
 `mcp_server.py` — тонкие обёртки: сериализация (DataFrame → строка, обрезка сообщений StockTwits) и docstring-описания. Логика — в `src/tools/`.
 
@@ -54,6 +55,7 @@ uv run python <filename>.py
 | Yahoo Finance | `src/tools/yfinance_client.py` | `get_yfinance_stats()`, `get_yfinance_news()` |
 | Seeking Alpha | `src/tools/search_client.py` | Playwright + session in `browser_session/sa_state.json` |
 | StockTwits | `src/tools/stocktwits_client.py` | Public JSON API |
+| Macrotrends | `src/tools/macrotrends_client.py` | Playwright (Cloudflare) + session in `browser_session/mt_state.json`; логин не нужен |
 | IBKR | `src/tools/ibkr_client.py` | Optional; TWS/Gateway on port 7497 |
 
 ## Playwright (Simply Wall St / Seeking Alpha)

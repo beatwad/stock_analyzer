@@ -4,10 +4,12 @@
 Регистрируется в Claude Code через .mcp.json (сервер "stock-research").
 """
 
+import pandas as pd
 from mcp.server.fastmcp import FastMCP
 
 from config.logger_config import logger
-from src.tools.ibkr_client import ibkr_fundamental_data
+# from src.tools.ibkr_client import ibkr_fundamental_data  # временно отключён (нет подписки на фундаментал IBKR)
+from src.tools.macrotrends_client import get_macrotrends_history as _get_macrotrends_history
 from src.tools.search_client import search_seeking_alpha as _search_seeking_alpha
 from src.tools.stocktwits_client import get_stocktwits_messages as _get_stocktwits_messages
 from src.tools.sws_scraper import scrape_sws
@@ -35,6 +37,19 @@ def get_stock_news(ticker: str) -> list[dict]:
     """Get latest Yahoo Finance news for a ticker (title, publisher, link, time).
     Use for news background and catalyst detection."""
     return get_yfinance_news(ticker)
+
+
+@mcp.tool()
+async def get_macrotrends_history(ticker: str) -> dict:
+    """Get up to 10 years of annual fundamentals from Macrotrends: income statement,
+    balance sheet, cash flow statement and financial ratios (statement values in
+    millions USD). Use for deep analysis of long-term trends: revenue/EPS growth,
+    margin stability, debt dynamics, FCF and dividend history."""
+    data = await _get_macrotrends_history(ticker)
+    return {
+        key: pd.DataFrame.from_dict(table, orient="index").to_string() if table else ""
+        for key, table in data.items()
+    }
 
 
 @mcp.tool()
@@ -71,12 +86,14 @@ def get_stocktwits_messages(ticker: str) -> list[dict]:
     ]
 
 
-@mcp.tool()
-async def get_ibkr_fundamentals(ticker: str, exchange: str = "SMART", currency: str = "USD") -> dict:
-    """Get Interactive Brokers fundamental data for a ticker: financial reports summary,
-    key ratios and analyst estimates (XML strings). Use for deep analysis.
-    Requires TWS/IB Gateway running on port 7497; returns empty strings otherwise."""
-    return await ibkr_fundamental_data(ticker, exchange, currency)
+# Временно отключён: аккаунт IBKR без подписки на фундаментальные данные (ошибка 10358).
+# Для включения раскомментировать вместе с импортом ibkr_fundamental_data и вернуть вызов в SKILL.md.
+# @mcp.tool()
+# async def get_ibkr_fundamentals(ticker: str, exchange: str = "SMART", currency: str = "USD") -> dict:
+#     """Get Interactive Brokers fundamental data for a ticker: financial reports summary,
+#     key ratios and analyst estimates (XML strings). Use for deep analysis.
+#     Requires TWS/IB Gateway running on port 7497; returns empty strings otherwise."""
+#     return await ibkr_fundamental_data(ticker, exchange, currency)
 
 
 if __name__ == "__main__":
