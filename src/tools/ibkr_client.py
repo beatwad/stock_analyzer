@@ -7,15 +7,15 @@ IB_PORT = 7497  # TWS paper trading; 7496 — live; 4002 — IB Gateway paper
 IB_CLIENT_ID = 1
 
 
-def _connect() -> IB:
+async def _connect() -> IB:
     """Создаёт подключение к TWS/IB Gateway."""
     ib = IB()
-    ib.connect(IB_HOST, IB_PORT, clientId=IB_CLIENT_ID, readonly=True)
+    await ib.connectAsync(IB_HOST, IB_PORT, clientId=IB_CLIENT_ID, readonly=True)
     logger.info(f"Подключено к IBKR TWS на {IB_HOST}:{IB_PORT}")
     return ib
 
 
-def ibkr_fundamental_data(ticker: str, exchange: str = "SMART", currency: str = "USD") -> dict:
+async def ibkr_fundamental_data(ticker: str, exchange: str = "SMART", currency: str = "USD") -> dict:
     """
     Получает фундаментальные данные по тикеру через Interactive Brokers TWS API.
 
@@ -33,9 +33,9 @@ def ibkr_fundamental_data(ticker: str, exchange: str = "SMART", currency: str = 
     logger.info(f"Запрос IBKR фундаментальных данных для {ticker}")
     ib = None
     try:
-        ib = _connect()
+        ib = await _connect()
         contract = Stock(ticker, exchange, currency)
-        ib.qualifyContracts(contract)
+        await ib.qualifyContractsAsync(contract)
 
         result = {}
 
@@ -45,7 +45,7 @@ def ibkr_fundamental_data(ticker: str, exchange: str = "SMART", currency: str = 
             ("RESC", "estimates"),
         ]:
             try:
-                data = ib.reqFundamentalData(contract, report_type)
+                data = await ib.reqFundamentalDataAsync(contract, report_type)
                 result[key] = data or ""
                 logger.debug(f"IBKR {report_type} получен для {ticker}: {len(data or '')} символов")
             except Exception as e:

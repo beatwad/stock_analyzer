@@ -4,8 +4,6 @@
 Регистрируется в Claude Code через .mcp.json (сервер "stock-research").
 """
 
-import asyncio
-
 from mcp.server.fastmcp import FastMCP
 
 from config.logger_config import logger
@@ -50,7 +48,8 @@ async def scrape_simply_wall_st(ticker: str) -> dict:
 
 @mcp.tool()
 async def search_seeking_alpha(ticker: str, max_results: int = 5) -> list[dict]:
-    """Get recent Seeking Alpha analysis articles for a ticker (title, link, snippet).
+    """Get recent Seeking Alpha analysis articles for a ticker (title, link, snippet
+    with the article's summary bullet points).
     Use for deep analysis: bull/bear arguments, risks, expert opinions.
     NOTE: may require manual browser login on first run."""
     return await _search_seeking_alpha(ticker, max_results)
@@ -73,13 +72,11 @@ def get_stocktwits_messages(ticker: str) -> list[dict]:
 
 
 @mcp.tool()
-def get_ibkr_fundamentals(ticker: str, exchange: str = "SMART", currency: str = "USD") -> dict:
+async def get_ibkr_fundamentals(ticker: str, exchange: str = "SMART", currency: str = "USD") -> dict:
     """Get Interactive Brokers fundamental data for a ticker: financial reports summary,
     key ratios and analyst estimates (XML strings). Use for deep analysis.
     Requires TWS/IB Gateway running on port 7497; returns empty strings otherwise."""
-    # ib_insync needs an event loop in the worker thread FastMCP runs sync tools in
-    asyncio.set_event_loop(asyncio.new_event_loop())
-    return ibkr_fundamental_data(ticker, exchange, currency)
+    return await ibkr_fundamental_data(ticker, exchange, currency)
 
 
 if __name__ == "__main__":

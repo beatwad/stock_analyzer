@@ -55,10 +55,10 @@ MCP-сервер описан в `.mcp.json` и подключается авт�
 В чате Claude Code:
 
 ```
-/analyze-stock AAPL
+/analyze-stock <TICKER>
 ```
 
-Отчёт выводится в чат и сохраняется в `reports/AAPL_YYYY-MM-DD.md`.
+Отчёт выводится в чат и сохраняется в `reports/<TICKER>_YYYY-MM-DD.md`.
 
 Ручной запуск MCP-сервера для отладки:
 

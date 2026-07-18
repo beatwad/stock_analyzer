@@ -7,7 +7,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+from patchright.async_api import Browser, BrowserContext, Page, async_playwright
 
 from config.app_config import HEADLESS_MODE
 from config.constants import BROWSER_STORAGE_STATE
@@ -54,12 +54,11 @@ def get_playwright_browser_options(storage_state_path=None) -> Dict[str, Any]:
         # "ignore_default_args": ["--enable-automation", "--enable-logging"],
     }
 
-    # Context options for session persistence and anti-detection
+    # Context options for session persistence and anti-detection.
+    # No custom user_agent: patchright warns that overriding the UA is easily detectable.
     context_options = {
         "viewport": {"width": 1920, "height": 1080},
         "screen": {"width": 1920, "height": 1080},
-        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-            (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "locale": "en-US",
         "permissions": ["notifications"],
         "storage_state": state_path if os.path.exists(state_path) else None,

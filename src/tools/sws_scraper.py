@@ -4,7 +4,7 @@ import re
 import urllib.parse
 
 import httpx
-from playwright.async_api import BrowserContext, Page
+from patchright.async_api import BrowserContext, Page
 
 from config.app_config import HEADLESS_MODE, config
 from config.logger_config import logger
