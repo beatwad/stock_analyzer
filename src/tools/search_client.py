@@ -136,7 +136,7 @@ async def _extract_article_summary(context: BrowserContext, link: str) -> str:
         await page.close()
 
 
-async def search_seeking_alpha(ticker: str, max_results: int = 5) -> list[dict]:
+async def search_seeking_alpha(ticker: str, max_results: int = 10) -> list[dict]:
     """
     Scrapes Seeking Alpha analysis articles for a ticker using Playwright.
 

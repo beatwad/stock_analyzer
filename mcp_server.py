@@ -62,7 +62,7 @@ async def scrape_simply_wall_st(ticker: str) -> dict:
 
 
 @mcp.tool()
-async def search_seeking_alpha(ticker: str, max_results: int = 5) -> list[dict]:
+async def search_seeking_alpha(ticker: str, max_results: int = 10) -> list[dict]:
     """Get recent Seeking Alpha analysis articles for a ticker (title, link, snippet
     with the article's summary bullet points).
     Use for deep analysis: bull/bear arguments, risks, expert opinions.
