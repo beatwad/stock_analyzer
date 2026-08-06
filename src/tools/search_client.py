@@ -117,19 +117,23 @@ async def _extract_articles(page: Page, max_results: int) -> list[dict]:
     return articles[:max_results]
 
 
-async def _extract_article_summary(page: Page, link: str) -> str:
-    """Open an article page and return its summary bullets as a single string."""
-    await page.goto(link, wait_until="domcontentloaded", timeout=config.sws_page_timeout * 1000)
-    # Долгий таймаут: на странице статьи тоже бывает антибот-проверка
-    await page.wait_for_selector('[data-test-id="article-summary-item"]', timeout=30000)
-    bullets: list[str] = await page.evaluate(
-        """
-        () => [...document.querySelectorAll('[data-test-id="article-summary-item"]')]
-            .map(el => el.textContent.trim())
-            .filter(Boolean)
-        """
-    )
-    return " ".join(bullets)
+async def _extract_article_summary(context: BrowserContext, link: str) -> str:
+    """Open an article page in its own tab and return its summary bullets as a single string."""
+    page = await context.new_page()
+    try:
+        await page.goto(link, wait_until="domcontentloaded", timeout=config.sws_page_timeout * 1000)
+        # Долгий таймаут: на странице статьи тоже бывает антибот-проверка
+        await page.wait_for_selector('[data-test-id="article-summary-item"]', timeout=30000)
+        bullets: list[str] = await page.evaluate(
+            """
+            () => [...document.querySelectorAll('[data-test-id="article-summary-item"]')]
+                .map(el => el.textContent.trim())
+                .filter(Boolean)
+            """
+        )
+        return " ".join(bullets)
+    finally:
+        await page.close()
 
 
 async def search_seeking_alpha(ticker: str, max_results: int = 5) -> list[dict]:
@@ -157,15 +161,20 @@ async def search_seeking_alpha(ticker: str, max_results: int = 5) -> list[dict]:
         articles = await _extract_articles(page, max_results)
 
         # Список анализа SA не содержит текстов — сниппет забираем со страницы
-        # каждой статьи (Summary-буллеты видны даже на премиум-статьях)
-        for article in articles:
-            try:
-                article["snippet"] = await _extract_article_summary(page, article["link"])
-            except Exception as e:
+        # каждой статьи (Summary-буллеты видны даже на премиум-статьях).
+        # Страницы грузим параллельно в отдельных вкладках общего контекста
+        summaries = await asyncio.gather(
+            *(_extract_article_summary(context, a["link"]) for a in articles),
+            return_exceptions=True,
+        )
+        for article, summary in zip(articles, summaries):
+            if isinstance(summary, BaseException):
                 logger.warning(
                     f"Failed to extract SA article summary for {ticker} "
-                    f"({article['link']}): {e}"
+                    f"({article['link']}): {summary}"
                 )
+                continue
+            article["snippet"] = summary
 
         await save_browser_session(context, path=SA_BROWSER_STORAGE_STATE)
 
